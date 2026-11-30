@@ -1,0 +1,15 @@
+# Demo app (run from the repo root: pip install -r demo/requirements.txt)
+numpy
+pandas
+librosa
+soundfile
+scikit-learn
+matplotlib
+tqdm
+torch
+transformers
+fastapi
+uvicorn
+python-multipart
+# optional: PANNs zero-shot model in the demo
+# panns-inference

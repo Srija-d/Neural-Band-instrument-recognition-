@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neural Band · Instrument Recognition</title>
+<style>
+  :root{
+    --bg:#f6f5f1; --panel:#ffffff; --ink:#1b1b1f; --muted:#6b6b73; --line:#e4e2dc;
+    --accent:#3b4cca; --accent-soft:#e8eafb; --good:#1f8a5b; --warn:#b4541a;
+    --radius:14px; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif}
+  header{padding:28px 32px 8px;max-width:1180px;margin:0 auto}
+  header h1{margin:0;font-size:26px;letter-spacing:-.02em}
+  header h1 span{color:var(--accent)}
+  header p{margin:4px 0 0;color:var(--muted)}
+  main{max-width:1180px;margin:0 auto;padding:16px 32px 48px;display:grid;
+       grid-template-columns:360px 1fr;gap:20px}
+  @media (max-width:900px){main{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:20px}
+  .card h2{margin:0 0 12px;font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+  .drop{border:1.5px dashed #c9c6bd;border-radius:12px;padding:22px 14px;text-align:center;
+        cursor:pointer;transition:.15s;color:var(--muted)}
+  .drop:hover,.drop.over{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+  .drop strong{display:block;color:var(--ink);font-size:15px;margin-bottom:2px}
+  .row{display:flex;gap:8px;align-items:center}
+  button{font:inherit;border:1px solid var(--line);background:#fff;border-radius:10px;
+         padding:9px 14px;cursor:pointer;transition:.12s}
+  button:hover:not(:disabled){border-color:#bbb}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  button.primary{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600;width:100%;padding:12px}
+  button.primary:hover:not(:disabled){filter:brightness(1.08)}
+  button.rec{flex:1}
+  button.rec.on{background:#fdecec;border-color:#e05252;color:#b42323}
+  .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#e05252;margin-right:6px;vertical-align:1px}
+  .rec.on .dot{animation:pulse 1s infinite}
+  @keyframes pulse{50%{opacity:.25}}
+  audio{width:100%;margin-top:12px}
+  .file-name{font-size:13px;color:var(--muted);margin-top:8px;word-break:break-all}
+  .models{display:flex;flex-direction:column;gap:8px}
+  .model{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;
+         padding:10px 12px;cursor:pointer}
+  .model input{margin-top:4px;accent-color:var(--accent)}
+  .model.sel{border-color:var(--accent);background:var(--accent-soft)}
+  .model.off{opacity:.55;cursor:not-allowed}
+  .model b{display:block;font-size:14px}
+  .model small{color:var(--muted);font-size:12px;display:block}
+  .model code{font-family:var(--mono);font-size:11px}
+  .stack{display:flex;flex-direction:column;gap:16px}
+  .err{color:#b42323;background:#fdecec;border-radius:10px;padding:10px 12px;font-size:14px;display:none}
+  .hero{display:flex;align-items:center;gap:18px}
+  .hero .icon{width:64px;height:64px;border-radius:16px;display:grid;place-items:center;font-size:34px;flex:none}
+  .hero h3{margin:0;font-size:30px;letter-spacing:-.02em}
+  .hero .sub{color:var(--muted);font-size:14px}
+  .placeholder{color:var(--muted);text-align:center;padding:50px 10px}
+  .bars{display:grid;grid-template-columns:130px 1fr 52px;gap:6px 10px;align-items:center;margin-top:6px}
+  .bars .lbl{font-size:14px;white-space:nowrap}
+  .bars .track{height:14px;background:#f0efea;border-radius:7px;overflow:hidden}
+  .bars .fill{height:100%;border-radius:7px;transition:width .5s cubic-bezier(.2,.8,.2,1)}
+  .bars .val{font-family:var(--mono);font-size:12px;color:var(--muted);text-align:right}
+  .bars .lbl.top{font-weight:700}
+  canvas{width:100%;display:block;border-radius:8px}
+  .timeline{display:flex;height:18px;border-radius:6px;overflow:hidden;margin-top:6px}
+  .timeline div{flex:1;border-right:1px solid #fff}
+  .legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px;font-size:12px;color:var(--muted)}
+  .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+  .chips{display:flex;flex-wrap:wrap;gap:6px}
+  .chip{background:#f0efea;border-radius:999px;padding:4px 10px;font-size:12px}
+  .chip span{font-family:var(--mono);color:var(--muted);margin-left:4px}
+  .meta{font-size:12px;color:var(--muted);margin-top:10px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left}
+  th{color:var(--muted);font-weight:600;font-size:12px}
+  td.num{font-family:var(--mono);text-align:right}
+  .f1bar{height:8px;border-radius:4px;background:var(--accent)}
+  .heat td.h{font-family:var(--mono);font-size:11px;text-align:center;color:#111}
+  .full{grid-column:1/-1}
+  .tabs{display:flex;gap:6px;margin-bottom:12px}
+  .tabs button{padding:6px 12px;font-size:13px}
+  .tabs button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .spinner{width:18px;height:18px;border:2.5px solid #ffffff66;border-top-color:#fff;border-radius:50%;
+           display:inline-block;animation:spin .8s linear infinite;vertical-align:-4px;margin-right:8px}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .hint{font-size:12px;color:var(--muted);margin-top:8px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Neural Band <span>·</span> instrument recognition</h1>
+  <p>Upload or record a short clip; the model predicts which of the 11 IRMAS instruments is playing.</p>
+</header>
+
+<main>
+  <!-- left: input -->
+  <div class="stack">
+    <section class="card">
+      <h2>1 · Audio</h2>
+      <div class="drop" id="drop">
+        <strong>Drop an audio file</strong>
+        or click to browse · wav, mp3, m4a, ogg…
+        <input type="file" id="file" accept="audio/*,.wav,.mp3,.flac,.ogg,.m4a" hidden>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button class="rec" id="rec"><span class="dot"></span><span id="recLbl">Record from mic</span></button>
+      </div>
+      <div class="file-name" id="fname"></div>
+      <audio id="player" controls hidden></audio>
+      <div class="hint">Only the first 60 s are used. Each 3 s window is scored, then averaged.</div>
+    </section>
+
+    <section class="card">
+      <h2>2 · Model</h2>
+      <div class="models" id="models"></div>
+    </section>
+
+    <button class="primary" id="go" disabled>Identify instrument</button>
+    <div class="err" id="err"></div>
+  </div>
+
+  <!-- right: results -->
+  <div class="stack">
+    <section class="card" id="resultCard">
+      <h2>Prediction</h2>
+      <div id="result"><div class="placeholder">Add some audio and press <b>Identify instrument</b>.</div></div>
+    </section>
+    <section class="card" id="specCard" hidden>
+      <h2>Spectrogram &amp; per-window predictions</h2>
+      <canvas id="spec" height="170"></canvas>
+      <div class="timeline" id="timeline"></div>
+      <div class="legend" id="legend"></div>
+    </section>
+    <section class="card" id="asCard" hidden>
+      <h2>Top AudioSet labels the model heard</h2>
+      <div class="chips" id="aslabels"></div>
+    </section>
+  </div>
+
+  <section class="card full" id="resultsCard">
+    <h2>How the models did on the held-out test set (999 clips)</h2>
+    <div class="tabs">
+      <button class="on" data-tab="summary">Macro-F1</button>
+      <button data-tab="perclass">Per-instrument F1</button>
+    </div>
+    <div id="tab-summary"></div>
+    <div id="tab-perclass" hidden></div>
+  </section>
+</main>
+
+<script>
+const EMOJI = {cel:"🎻",cla:"🎶",flu:"🪈",gac:"🎸",gel:"🎸",org:"🎹",pia:"🎹",sax:"🎷",tru:"🎺",vio:"🎻",voi:"🎤"};
+const COLORS = {cel:"#8c4a2f",cla:"#3b4cca",flu:"#2a9d8f",gac:"#d4a017",gel:"#e05252",org:"#7b4bb7",
+                pia:"#264653",sax:"#e07a1f",tru:"#c0398a",vio:"#5a8f29",voi:"#1f77b4"};
+const $ = s => document.querySelector(s);
+let wavBlob = null, selectedModel = null;
+
+// ---------------- models
+async function loadModels(){
+  const ms = await (await fetch("/api/models")).json();
+  const box = $("#models"); box.innerHTML = "";
+  ms.forEach(m => {
+    const el = document.createElement("label");
+    el.className = "model" + (m.available ? "" : " off");
+    el.innerHTML = `<input type="radio" name="model" value="${m.key}" ${m.available?"":"disabled"}>
+      <div><b>${m.name}</b><small>${m.description}</small>
+      ${m.available ? (m.note ? `<small>checkpoint: <code>${m.note}</code></small>` : "")
+                    : `<small>Unavailable — <code>${m.note}</code></small>`}</div>`;
+    el.querySelector("input").onchange = () => selectModel(m.key);
+    box.appendChild(el);
+  });
+  const first = ms.find(m => m.key === "cnn" && m.available) || ms.find(m => m.available);
+  if (first) selectModel(first.key);
+}
+function selectModel(k){
+  selectedModel = k;
+  document.querySelectorAll(".model").forEach(el => {
+    const r = el.querySelector("input"); r.checked = r.value === k;
+    el.classList.toggle("sel", r.value === k);
+  });
+  updateGo();
+}
+function updateGo(){ $("#go").disabled = !(wavBlob && selectedModel); }
+
+// ---------------- audio input → 22.05 kHz mono WAV (decoded in the browser)
+async function toWav(blob){
+  const buf = await blob.arrayBuffer();
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const dec = await ctx.decodeAudioData(buf.slice(0));
+  ctx.close();
+  const sr = 22050, secs = Math.min(dec.duration, 60);
+  const off = new OfflineAudioContext(1, Math.ceil(secs * sr), sr);
+  const src = off.createBufferSource(); src.buffer = dec; src.connect(off.destination); src.start();
+  const out = (await off.startRendering()).getChannelData(0);
+  const dv = new DataView(new ArrayBuffer(44 + out.length * 2));
+  const w = (o, s) => [...s].forEach((c, i) => dv.setUint8(o + i, c.charCodeAt(0)));
+  w(0,"RIFF"); dv.setUint32(4, 36 + out.length*2, true); w(8,"WAVE"); w(12,"fmt ");
+  dv.setUint32(16,16,true); dv.setUint16(20,1,true); dv.setUint16(22,1,true);
+  dv.setUint32(24,sr,true); dv.setUint32(28,sr*2,true); dv.setUint16(32,2,true); dv.setUint16(34,16,true);
+  w(36,"data"); dv.setUint32(40, out.length*2, true);
+  for (let i = 0; i < out.length; i++){
+    const s = Math.max(-1, Math.min(1, out[i])); dv.setInt16(44 + i*2, s < 0 ? s*0x8000 : s*0x7fff, true);
+  }
+  return new Blob([dv], {type:"audio/wav"});
+}
+async function setAudio(blob, name){
+  hideErr();
+  $("#fname").textContent = name;
+  const p = $("#player"); p.src = URL.createObjectURL(blob); p.hidden = false;
+  try { wavBlob = await toWav(blob); }
+  catch(e){ wavBlob = blob; }   // let the server try (needs ffmpeg for compressed formats)
+  updateGo();
+}
+const drop = $("#drop"), fileIn = $("#file");
+drop.onclick = () => fileIn.click();
+fileIn.onchange = () => fileIn.files[0] && setAudio(fileIn.files[0], fileIn.files[0].name);
+["dragenter","dragover"].forEach(e => drop.addEventListener(e, ev => {ev.preventDefault(); drop.classList.add("over");}));
+["dragleave","drop"].forEach(e => drop.addEventListener(e, ev => {ev.preventDefault(); drop.classList.remove("over");}));
+drop.addEventListener("drop", ev => { const f = ev.dataTransfer.files[0]; if (f) setAudio(f, f.name); });
+
+let rec = null, chunks = [], recTimer = null;
+$("#rec").onclick = async () => {
+  if (rec && rec.state === "recording"){ rec.stop(); return; }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({audio:true});
+    rec = new MediaRecorder(stream); chunks = [];
+    rec.ondataavailable = e => chunks.push(e.data);
+    rec.onstop = () => {
+      stream.getTracks().forEach(t => t.stop()); clearInterval(recTimer);
+      $("#rec").classList.remove("on"); $("#recLbl").textContent = "Record from mic";
+      setAudio(new Blob(chunks, {type: rec.mimeType}), "Microphone recording");
+    };
+    rec.start(); let t = 0;
+    $("#rec").classList.add("on"); $("#recLbl").textContent = "Recording… 0 s (click to stop)";
+    recTimer = setInterval(() => { t++; $("#recLbl").textContent = `Recording… ${t} s (click to stop)`; if (t >= 30) rec.stop(); }, 1000);
+  } catch(e){ showErr("Microphone not available: " + e.message); }
+};
+
+// ---------------- predict
+$("#go").onclick = async () => {
+  hideErr();
+  const btn = $("#go"); btn.disabled = true;
+  btn.innerHTML = `<span class="spinner"></span>Listening…`;
+  const fd = new FormData(); fd.append("file", wavBlob, "clip.wav"); fd.append("model", selectedModel);
+  try {
+    const r = await fetch("/api/predict", {method:"POST", body:fd});
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.detail || r.statusText);
+    render(j);
+  } catch(e){ showErr(e.message); }
+  btn.textContent = "Identify instrument"; updateGo();
+};
+function showErr(m){ const e = $("#err"); e.textContent = m; e.style.display = "block"; }
+function hideErr(){ $("#err").style.display = "none"; }
+
+function render(j){
+  const top = j.top[0];
+  const isProb = j.score_kind === "probability";
+  const fmt = v => isProb ? (v*100).toFixed(1) + "%" : v.toFixed(3);
+  const max = Math.max(...j.mean, 1e-6);
+  const order = j.mean.map((v,i)=>i).sort((a,b)=>j.mean[b]-j.mean[a]);
+  const lowConf = !isProb && top.score < 0.1;
+  $("#result").innerHTML = `
+    <div class="hero">
+      <div class="icon" style="background:${COLORS[top.code]}22">${EMOJI[top.code]}</div>
+      <div><h3 style="color:${COLORS[top.code]}">${cap(top.name)}</h3>
+        <div class="sub">${j.model_name} · ${isProb ? "probability" : "AudioSet score"} ${fmt(top.score)}
+        · runner-up: ${j.top[1].name} (${fmt(j.top[1].score)})</div>
+        ${lowConf ? `<div class="sub" style="color:var(--warn)">Low score — the model isn't hearing any of the 11 instruments clearly.</div>` : ""}
+      </div>
+    </div>
+    <div class="bars">${order.map((i,k) => {
+      const c = j.classes[i];
+      return `<div class="lbl ${k===0?"top":""}">${EMOJI[c.code]} ${cap(c.name)}</div>
+        <div class="track"><div class="fill" style="width:0;background:${COLORS[c.code]}" data-w="${(j.mean[i]/(isProb?1:max))*100}"></div></div>
+        <div class="val">${fmt(j.mean[i])}</div>`;}).join("")}
+    </div>
+    <div class="meta">${j.seconds}s of audio · ${j.windows.length} window${j.windows.length>1?"s":""} of 3 s · ${j.elapsed_s}s inference
+      ${!isProb ? " · zero-shot scores are not normalized across classes, bars are scaled to the top score" : ""}</div>`;
+  requestAnimationFrame(() => document.querySelectorAll(".fill").forEach(f => f.style.width = f.dataset.w + "%"));
+  $("#specCard").hidden = false;
+  drawSpec(j.spectrogram);
+  $("#timeline").innerHTML = j.windows.map(w =>
+    `<div title="${w.start.toFixed(1)}–${(w.start+3).toFixed(1)} s: ${nameOf(j,w.pred)}" style="background:${COLORS[w.pred]}"></div>`).join("");
+  const used = [...new Set(j.windows.map(w=>w.pred))];
+  $("#legend").innerHTML = used.map(c => `<span><i style="background:${COLORS[c]}"></i>${nameOf(j,c)}</span>`).join("")
+     + `<span>· each block = one 3 s window (1.5 s hop)</span>`;
+  $("#specCard").hidden = false;
+  if (j.audioset_top){
+    $("#aslabels").innerHTML = j.audioset_top.map(l => `<span class="chip">${l.label}<span>${l.score.toFixed(2)}</span></span>`).join("");
+    $("#asCard").hidden = false;
+  } else $("#asCard").hidden = true;
+}
+const cap = s => s[0].toUpperCase() + s.slice(1);
+const nameOf = (j,c) => cap(j.classes.find(x=>x.code===c).name);
+
+function drawSpec(s){
+  const cv = $("#spec"), W = s.cols, H = s.rows;
+  const tmp = document.createElement("canvas"); tmp.width = W; tmp.height = H;
+  const tc = tmp.getContext("2d"), img = tc.createImageData(W, H);
+  for (let i = 0; i < W*H; i++){
+    const [r,g,b] = magma(s.data[i]/255);
+    img.data[i*4]=r; img.data[i*4+1]=g; img.data[i*4+2]=b; img.data[i*4+3]=255;
+  }
+  tc.putImageData(img, 0, 0);
+  cv.width = cv.clientWidth * devicePixelRatio; cv.height = 170 * devicePixelRatio;
+  const c = cv.getContext("2d"); c.imageSmoothingEnabled = true;
+  c.drawImage(tmp, 0, 0, cv.width, cv.height);
+}
+function magma(t){
+  const stops = [[0,0,4],[40,11,84],[101,21,110],[159,42,99],[212,72,66],[245,125,21],[250,193,39],[252,253,191]];
+  const x = t*(stops.length-1), i = Math.min(Math.floor(x), stops.length-2), f = x-i;
+  return stops[i].map((v,k)=>Math.round(v+(stops[i+1][k]-v)*f));
+}
+
+// ---------------- test-set results
+async function loadResults(){
+  const r = await (await fetch("/api/results")).json();
+  if (!r.summary.length){ $("#resultsCard").hidden = true; return; }
+  const maxF1 = Math.max(...r.summary.map(s=>+s.macro_f1_mean));
+  $("#tab-summary").innerHTML = `<table><tr><th>Model</th><th>Runs</th><th style="width:40%"></th>
+    <th style="text-align:right">Macro-F1</th><th style="text-align:right">95% CI</th><th style="text-align:right">Accuracy</th></tr>
+    ${r.summary.map(s => `<tr><td>${s.model}</td><td>${s.runs}</td>
+      <td><div class="f1bar" style="width:${(s.macro_f1_mean/maxF1)*100}%;opacity:${s.model===best(r)?1:.55}"></div></td>
+      <td class="num">${(+s.macro_f1_mean).toFixed(3)}${s.macro_f1_std!==""?` ± ${(+s.macro_f1_std).toFixed(3)}`:""}</td>
+      <td class="num">${(+s.macro_f1_ci_low).toFixed(3)}–${(+s.macro_f1_ci_high).toFixed(3)}</td>
+      <td class="num">${(+s.accuracy_mean).toFixed(3)}</td></tr>`).join("")}</table>`;
+  const cls = r.classes;
+  $("#tab-perclass").innerHTML = `<div style="overflow-x:auto"><table class="heat"><tr><th>Model</th>
+    ${cls.map(c=>`<th style="text-align:center" title="${c.name}">${EMOJI[c.code]}<br>${c.code}</th>`).join("")}</tr>
+    ${r.per_class.map(row => `<tr><td>${row.model}</td>${cls.map(c => {
+      const v = +row[c.code]; return `<td class="h" style="background:${heat(v)};color:${v>0.65?"#fff":"#111"}">${v.toFixed(2)}</td>`;}).join("")}</tr>`).join("")}
+    </table></div>`;
+  document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+    document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x===b));
+    $("#tab-summary").hidden = b.dataset.tab !== "summary";
+    $("#tab-perclass").hidden = b.dataset.tab !== "perclass";
+  });
+}
+const best = r => r.summary.reduce((a,b) => +a.macro_f1_mean > +b.macro_f1_mean ? a : b).model;
+const heat = v => `hsl(${230}, 70%, ${96 - v*48}%)`;
+
+loadModels(); loadResults();
+</script>
+</body>
+</html>

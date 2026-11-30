@@ -1,0 +1,12 @@
+numpy
+pandas
+librosa
+soundfile
+scikit-learn
+matplotlib
+tqdm
+transformers
+fastapi
+uvicorn
+python-multipart
+panns-inference
