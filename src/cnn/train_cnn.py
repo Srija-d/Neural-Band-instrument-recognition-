@@ -16,6 +16,7 @@ Usage, from the repo root:
     python -m src.cnn.train_cnn --subsets 100 --seeds 0  # one quick run
     python -m src.cnn.train_cnn --no-specaug             # ablation: no SpecAugment
     python -m src.cnn.train_cnn --clip_sec 1             # ablation: 1 s inputs (also 2)
+    python -m src.cnn.train_cnn --split random           # ablation: leaky clip-level split (100% only)
     python -m src.cnn.train_cnn --eval_test              # week 7 only: also score test
 
 Design choices (all in the spirit of Han et al. 2017, scaled down):
@@ -68,7 +69,13 @@ def as_bool(col: pd.Series) -> np.ndarray:
     return col.astype(str).str.strip().str.lower().isin({"1", "1.0", "true", "yes"}).to_numpy()
 
 
-def split_indices(manifest: pd.DataFrame, pct: int):
+def split_indices(manifest: pd.DataFrame, pct: int, split_kind: str = "recording"):
+    if split_kind == "random":
+        # Leaky clip-level split, for the split ablation only. Subsets are defined on the
+        # recording-aware split, so the random split always uses its full train set.
+        split = manifest["split_random"].astype(str).str.lower().to_numpy()
+        return (np.flatnonzero(split == "train"), np.flatnonzero(split == "val"),
+                np.flatnonzero(split == "test"))
     split = manifest["split"].astype(str).str.lower().to_numpy()
     train = np.flatnonzero((split == "train") & as_bool(manifest[SUBSET_COLS[pct]]))
     val = np.flatnonzero(split == "val")
@@ -281,6 +288,8 @@ def parse_args():
     ap.add_argument("--specaug", action=argparse.BooleanOptionalAction, default=True,
                     help="SpecAugment on/off (--no-specaug for the ablation)")
     ap.add_argument("--clip_sec", type=float, default=3.0, help="input length in seconds: 1, 2 or 3")
+    ap.add_argument("--split", choices=["recording", "random"], default="recording",
+                    help="recording-aware split (default) or the leaky random split (ablation, 100%% only)")
     ap.add_argument("--epochs", type=int, default=60, help="maximum epochs")
     ap.add_argument("--patience", type=int, default=10, help="early-stopping patience (epochs)")
     ap.add_argument("--min_steps", type=int, default=50, help="minimum optimizer steps per epoch")
@@ -296,6 +305,8 @@ def parse_args():
     args = ap.parse_args()
     if not 0 < args.clip_sec <= CLIP_SECONDS:
         ap.error(f"--clip_sec must be in (0, {CLIP_SECONDS:g}]; IRMAS clips are 3 s long")
+    if args.split == "random":
+        args.subsets = [100]
     return args
 
 
@@ -314,7 +325,9 @@ def main():
     X = torch.from_numpy(np.ascontiguousarray(mels, dtype=np.float32)).unsqueeze(1).to(data_device)
     y = torch.as_tensor(y_np, device=data_device)
 
-    tag = f"specaug{int(args.specaug)}_clip{args.clip_sec:g}s"
+    tag = f"specaug{int(args.specaug)}_clip{args.clip_sec:g}s" + ("_randsplit" if args.split == "random" else "")
+    if args.split == "random" and "split_random" not in manifest:
+        raise SystemExit("manifest.csv has no split_random column; re-run preprocess_irmas.py")
     args.out_dir.mkdir(parents=True, exist_ok=True)
     (args.out_dir / "preds").mkdir(exist_ok=True)
     (args.out_dir / "classes.json").write_text(json.dumps(classes, indent=2))
@@ -322,7 +335,7 @@ def main():
 
     print(f"device={device}  clips={len(manifest)}  classes={n_classes}  input={tuple(X.shape[1:])}  run={tag}")
     for pct in args.subsets:
-        tr, va, te = split_indices(manifest, pct)
+        tr, va, te = split_indices(manifest, pct, args.split)
         if len(tr) == 0:
             raise SystemExit(f"No training clips for the {pct}% subset; check {SUBSET_COLS[pct]} in manifest.csv")
         for seed in args.seeds:
@@ -330,7 +343,7 @@ def main():
             model, res, preds, norm_stats = train_one(X, y, y_np, tr, va, te, n_classes, args, seed, device)
 
             row = {"model": "cnn", "run": tag, "subset_pct": pct, "seed": seed, "n_train": len(tr),
-                   "specaug": int(args.specaug), "clip_sec": args.clip_sec, **res}
+                   "specaug": int(args.specaug), "clip_sec": args.clip_sec, "split": args.split, **res}
             # Merge rather than append: a later --eval_test run adds test columns that
             # earlier rows don't have, and a plain append would break the CSV header.
             old = pd.read_csv(results_csv) if results_csv.exists() else pd.DataFrame()
